@@ -416,44 +416,57 @@ def execute_example_modules(example):
     stdout_buffer = io.StringIO()
     registered_module_names = []
     mock_input_function = build_mock_input_function(
-        example.get("mock_input", ""))
+        example.get("mock_input", "")
+    )
 
     try:
+        # Validate module names
         for module in modules:
             module_name = str(module.get("name", "")).strip()
             if not module_name:
                 raise RuntimeError("Every module needs a file name.")
             if not module_name.endswith(".py"):
-                raise RuntimeError(
-                    f"Module '{module_name}' must end with .py.")
+                raise RuntimeError(f"Module '{module_name}' must end with .py.")
 
+        # Find app.py
         app_module = next(
-            (module for module in modules if module["name"].strip(
-            ).lower() == "app.py"),
+            (module for module in modules if module["name"].strip().lower() == "app.py"),
             None
         )
 
         if app_module is None:
             raise RuntimeError("Each example must include app.py.")
 
+        # Everything except app.py becomes an importable module
         supporting_modules = [
-            module for module in modules if module["name"].strip().lower() != "app.py"]
+            module for module in modules
+            if module["name"].strip().lower() != "app.py"
+        ]
 
+        # Register empty modules first
         for module in supporting_modules:
-            module_name = module["name"].strip()[:-3]
-            in_memory_module = types.ModuleType(module_name)
-            in_memory_module.__dict__["__name__"] = module_name
+            raw_name = module["name"].strip()
+            clean_name = raw_name[:-3].strip()   # remove .py
+            in_memory_module = types.ModuleType(clean_name)
+            in_memory_module.__dict__["__name__"] = clean_name
+            in_memory_module.__dict__["__file__"] = raw_name
             in_memory_module.__dict__["input"] = mock_input_function
-            sys.modules[module_name] = in_memory_module
-            registered_module_names.append(module_name)
 
+            sys.modules[clean_name] = in_memory_module
+            registered_module_names.append(clean_name)
+
+        # Execute support modules so their functions exist
         for module in supporting_modules:
-            module_name = module["name"].strip()[:-3]
+            raw_name = module["name"].strip()
+            clean_name = raw_name[:-3].strip()
             module_code = str(module.get("code", ""))
-            exec(module_code, sys.modules[module_name].__dict__)
 
+            exec(module_code, sys.modules[clean_name].__dict__)
+
+        # Now run app.py
         runtime_env = {
             "__name__": "__main__",
+            "__file__": "app.py",
             "input": mock_input_function,
         }
 
